@@ -108,4 +108,6 @@ proj: https://x.dev/mcp (SSE) - ⏸ Pending approval
         val l = McpServers.list(cli, tmp.toString())
         assertEquals("idea", l.single().name)
     }
+
+    @Test fun statusOfRecognisesDisabled() = assertEquals(McpStatus.DISABLED, McpServers.statusOf("⏸ Disabled"))
 }

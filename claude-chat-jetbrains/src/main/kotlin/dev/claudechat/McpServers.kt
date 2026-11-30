@@ -19,7 +19,7 @@ enum class McpScope(val title: String, val source: String, val removable: Boolea
     val cliName: String get() = name.lowercase()
 }
 
-enum class McpStatus { CHECKING, CONNECTED, NEEDS_AUTH, FAILED, PENDING }
+enum class McpStatus { CHECKING, CONNECTED, NEEDS_AUTH, FAILED, PENDING, DISABLED }
 
 data class McpServer(
     val name: String,
@@ -41,6 +41,7 @@ object McpServers {
     fun statusOf(text: String): McpStatus {
         val t = text.lowercase()
         return when {
+            "disabled" in t -> McpStatus.DISABLED
             "needs auth" in t -> McpStatus.NEEDS_AUTH
             "pending" in t -> McpStatus.PENDING
             "fail" in t || "error" in t -> McpStatus.FAILED

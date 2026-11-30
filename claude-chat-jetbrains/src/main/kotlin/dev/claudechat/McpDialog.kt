@@ -36,6 +36,7 @@ import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
 
+const val CLAUDE_AI_CONNECTORS_URL = "https://claude.ai/settings/connectors"
 const val MCP_DOCS_URL = "https://docs.claude.com/en/docs/claude-code/mcp"
 
 data class BadgeStyle(val text: String, val bg: Color, val fg: Color)
@@ -46,6 +47,7 @@ fun badgeStyle(s: McpStatus): BadgeStyle = when (s) {
     McpStatus.FAILED -> BadgeStyle("✗ Échec de connexion", Color(0xC94040), Color.WHITE)
     McpStatus.PENDING -> BadgeStyle("⏸ En attente d'approbation", Color(0x5C6B80), Color.WHITE)
     McpStatus.CHECKING -> BadgeStyle("… Vérification", Color(0x6B6F76), Color.WHITE)
+    McpStatus.DISABLED -> BadgeStyle("⏻ Désactivé", Color(0x8A8F98), Color.WHITE)
 }
 
 /** Pastille colorée à coins arrondis (statut d'un serveur). */
@@ -74,10 +76,16 @@ class Badge(style: BadgeStyle) : JComponent() {
 }
 
 /** Liste des serveurs groupée par portée : une carte par serveur (nom + badge), détails au clic. */
-class McpListPanel(private val onRemove: (McpServer) -> Unit, private val onCopy: (String) -> Unit) : JPanel() {
+class McpListPanel(
+    private val onRemove: (McpServer) -> Unit,
+    private val onCopy: (String) -> Unit,
+    /** Action demandée sur un serveur : « reconnect », « enable », « disable » ou « auth ». */
+    private val onAction: (McpServer, String) -> Unit = { _, _ -> },
+) : JPanel() {
     private var servers: List<McpServer> = emptyList()
     private var filter = ""
     private val expanded = HashSet<String>()
+    private var busy: Set<String> = emptySet()     // serveurs dont une action est en cours (par nom)
 
     /** Pour les tests et l'accessibilité : en-têtes de section et nombre de cartes affichés. */
     var sectionTitles: List<String> = emptyList(); private set
@@ -90,6 +98,7 @@ class McpListPanel(private val onRemove: (McpServer) -> Unit, private val onCopy
     }
 
     fun setServers(list: List<McpServer>) { servers = list; rebuild() }
+    fun setBusy(names: Set<String>) { busy = names.toSet(); rebuild() }
     fun setFilter(f: String) { filter = f.trim().lowercase(); rebuild() }
     fun toggle(s: McpServer) { val k = key(s); if (!expanded.add(k)) expanded.remove(k); rebuild() }
 
@@ -138,12 +147,36 @@ class McpListPanel(private val onRemove: (McpServer) -> Unit, private val onCopy
             isOpaque = false
             cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
             add(JBLabel(s.name).apply { font = Font(Font.MONOSPACED, Font.PLAIN, font.size) }, BorderLayout.CENTER)
-            add(Badge(badgeStyle(s.status)), BorderLayout.EAST)
+            add(JPanel(FlowLayout(FlowLayout.RIGHT, 2, 0)).apply {
+                isOpaque = false
+                actionsFor(s).forEach { add(it) }
+                add(Box.createHorizontalStrut(JBUI.scale(4)))
+                add(Badge(badgeStyle(if (s.name in busy) McpStatus.CHECKING else s.status)))
+            }, BorderLayout.EAST)
             addMouseListener(object : MouseAdapter() { override fun mouseClicked(e: MouseEvent?) { toggle(s) } })
         }
         card.add(top, BorderLayout.NORTH)
         if (key(s) in expanded) card.add(details(s), BorderLayout.CENTER)
         return card
+    }
+
+    /** Boutons d'action d'une carte : reconnecter / désactiver, activer, ou se connecter quand une authentification manque. */
+    private fun actionsFor(s: McpServer): List<JComponent> {
+        if (s.name in busy) return emptyList()
+        fun b(icon: javax.swing.Icon?, text: String, tip: String, action: String) =
+            FlatButton(text, icon) { onAction(s, action) }.apply { toolTipText = tip }
+        return when (s.status) {
+            McpStatus.DISABLED -> listOf(b(AllIcons.Actions.Execute, "", "Activer « ${s.name} » (pris en compte dès le prochain message)", "enable"))
+            McpStatus.NEEDS_AUTH -> listOf(
+                b(null, "Se connecter", if (s.scope == McpScope.CLAUDE_AI) "Ouvre les connecteurs de ton compte claude.ai" else "Copie /mcp, à lancer dans un terminal avec `claude`", "auth"),
+                b(AllIcons.Actions.Suspend, "", "Désactiver « ${s.name} »", "disable"),
+            )
+            McpStatus.CHECKING -> emptyList()
+            else -> listOf(
+                b(AllIcons.Actions.Refresh, "", if (s.status == McpStatus.CONNECTED) "Reconnecter « ${s.name} »" else "Réessayer la connexion de « ${s.name} »", "reconnect"),
+                b(AllIcons.Actions.Suspend, "", "Désactiver « ${s.name} » (pris en compte dès le prochain message)", "disable"),
+            )
+        }
     }
 
     private fun details(s: McpServer): JComponent = JPanel().apply {
@@ -172,7 +205,10 @@ class McpDialog(private val project: Project?, private val cwd: String) : Dialog
     private val cli get() = ClaudeSettings.get().cliPath()
     private val statusLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground() }
     private val search = SearchTextField(false).apply { isVisible = false }
-    private val list = McpListPanel(onRemove = { remove(it) }, onCopy = { CopyPasteManager.getInstance().setContents(StringSelection(it)) })
+    private val list = McpListPanel(onRemove = { remove(it) }, onCopy = { CopyPasteManager.getInstance().setContents(StringSelection(it)) }, onAction = { s, a -> act(s, a) })
+    private var current: List<McpServer> = emptyList()
+    private val busy = LinkedHashSet<String>()
+    private val disabled = HashSet<String>()      // désactivés depuis cette fenêtre (la liste de la CLI ne les signale pas toujours)
     private var configs: List<McpServer> = emptyList()
     private var generation = 0
 
@@ -196,6 +232,7 @@ class McpDialog(private val project: Project?, private val cwd: String) : Dialog
             add(JBLabel("Serveurs MCP").apply { font = font.deriveFont(Font.BOLD, font.size2D + 2f) }, BorderLayout.WEST)
             add(JPanel(FlowLayout(FlowLayout.RIGHT, 2, 0)).apply {
                 add(statusLabel)
+                add(FlatButton("", AllIcons.Actions.Restart) { reconnectAll() }.apply { toolTipText = "Reconnecter tous les serveurs actifs" })
                 add(FlatButton("", AllIcons.Actions.Refresh) { reload() }.apply { toolTipText = "Actualiser (vérifie à nouveau la connexion de chaque serveur)" })
                 add(FlatButton("", AllIcons.Actions.Find) {
                     search.isVisible = !search.isVisible
@@ -222,17 +259,56 @@ class McpDialog(private val project: Project?, private val cwd: String) : Dialog
     }
 
     /** Affiche aussitôt les serveurs configurés, puis complète avec les statuts (la CLI vérifie chaque serveur). */
-    private fun reload() {
+    private fun reload(keepStatus: Boolean = false) {
         val gen = ++generation
         configs = McpServers.readConfigs(cwd)
-        list.setServers(configs)
+        show(configs)
         statusLabel.text = "Vérification des serveurs…"
         ApplicationManager.getApplication().executeOnPooledThread {
             val listed = McpServers.list(cli, cwd)
             ApplicationManager.getApplication().invokeLater({
                 if (gen != generation || isDisposed) return@invokeLater
-                list.setServers(McpServers.merge(configs, listed))
-                statusLabel.text = if (listed.isEmpty()) "Aucune réponse de la CLI" else ""
+                show(McpServers.merge(configs, listed))
+                if (listed.isEmpty()) statusLabel.text = "Aucune réponse de la CLI" else if (!keepStatus) statusLabel.text = ""
+            }, ModalityState.any())
+        }
+    }
+
+    private fun show(servers: List<McpServer>) {
+        current = servers.map { if (it.name in disabled) it.copy(status = McpStatus.DISABLED) else it }
+        list.setServers(current)
+    }
+
+    private fun act(s: McpServer, action: String) {
+        if (action != "auth") return control(listOf(s), action)
+        if (s.scope == McpScope.CLAUDE_AI) BrowserUtil.browse(CLAUDE_AI_CONNECTORS_URL)
+        else { CopyPasteManager.getInstance().setContents(StringSelection("/mcp")); statusLabel.text = "« /mcp » copié : lance `claude` dans un terminal et colle-le" }
+    }
+
+    private fun reconnectAll() = control(current.filter { it.status != McpStatus.DISABLED && it.status != McpStatus.CHECKING && it.name !in busy }, "reconnect")
+
+    /** Reconnecte, active ou désactive [targets] via les requêtes de contrôle de la CLI (processus à part, sans appel au modèle). */
+    private fun control(targets: List<McpServer>, action: String) {
+        if (targets.isEmpty()) return
+        busy += targets.map { it.name }
+        list.setBusy(busy)
+        statusLabel.text = when (action) { "reconnect" -> "Reconnexion…"; "enable" -> "Activation…"; else -> "Désactivation…" }
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val results = targets.map { it to CliTurn.mcpControlOnce(cli, cwd, action, it.name) }
+            ApplicationManager.getApplication().invokeLater({
+                if (isDisposed) return@invokeLater
+                results.forEach { (s, r) ->
+                    busy -= s.name
+                    if (r?.ok == true) { if (action == "disable") disabled += s.name else if (action == "enable") disabled -= s.name }
+                }
+                list.setBusy(busy)
+                val failed = results.filter { it.second?.ok != true }
+                statusLabel.text = when {
+                    failed.isNotEmpty() -> failed.joinToString(" · ") { (s, r) -> "${s.name} : " + (r?.error ?: if (r == null) "la CLI ne répond pas" else "refusé par la CLI") }.take(160)
+                    action == "reconnect" -> ""
+                    else -> "Pris en compte dès le prochain message des conversations"
+                }
+                reload(keepStatus = failed.isEmpty() && action != "reconnect")
             }, ModalityState.any())
         }
     }

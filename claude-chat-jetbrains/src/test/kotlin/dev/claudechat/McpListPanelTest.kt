@@ -13,7 +13,10 @@ class McpListPanelTest {
         McpServer("claude.ai Asana", McpScope.CLAUDE_AI, "https://asana", null, McpStatus.NEEDS_AUTH),
     )
 
-    private fun panel(onRemove: (McpServer) -> Unit = {}) = McpListPanel(onRemove) {}.also { it.setServers(servers) }
+    private fun panel(onRemove: (McpServer) -> Unit = {}, onAction: (McpServer, String) -> Unit = { _, _ -> }) =
+        McpListPanel(onRemove, {}, onAction).also { it.setServers(servers) }
+
+    private fun buttons(c: Container): List<FlatButton> = c.components.flatMap { (it as? FlatButton)?.let(::listOf) ?: (it as? Container)?.let(::buttons) ?: emptyList() }
 
     private fun layoutAll(c: Container) { c.doLayout(); c.components.forEach { (it as? Container)?.let(::layoutAll) } }
 
@@ -61,5 +64,27 @@ class McpListPanelTest {
         assertEquals(4, p.rowCount)
         p.toggle(servers[0])
         assertEquals(4, p.rowCount)
+    }
+
+    @Test fun cardsOfferActionsMatchingTheirStatus() {
+        val actions = ArrayList<Pair<String, String>>()
+        val p = panel(onAction = { s, a -> actions += s.name to a })
+        val all = buttons(p)
+        // agentchrome (auth) : Se connecter + Désactiver ; idea (connecté) et mine (échec) : Reconnecter + Désactiver ; claude.ai Asana : Se connecter + Désactiver
+        assertEquals(8, all.size)
+        all.filter { it.text == "Se connecter" }.forEach { b -> b.mouseListeners.forEach { l -> l.mouseClicked(java.awt.event.MouseEvent(b, 0, 0, 0, 1, 1, 1, false)) } }
+        assertEquals(setOf("agentchrome" to "auth", "claude.ai Asana" to "auth"), actions.toSet())
+    }
+
+    @Test fun disabledServerOffersEnableOnly() {
+        val p = McpListPanel({}, {}).also { it.setServers(listOf(McpServer("x", McpScope.USER, "a", "stdio", McpStatus.DISABLED))) }
+        assertEquals(1, buttons(p).size)
+        assertTrue(buttons(p).single().toolTipText.startsWith("Activer"))
+    }
+
+    @Test fun busyServerHasNoButtons() {
+        val p = panel()
+        p.setBusy(servers.map { it.name }.toSet())
+        assertTrue(buttons(p).isEmpty())
     }
 }
