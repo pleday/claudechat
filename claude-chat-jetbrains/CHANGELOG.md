@@ -2,6 +2,8 @@
 
 ## Non publié
 
+- **Historique de saisie** : une fois un message rappelé avec ↑ / ↓, les flèches enchaînent directement les messages, même s'il fait plusieurs lignes (avant, il fallait remonter ligne à ligne dans le message avant de pouvoir atteindre le précédent) ; déplacer le curseur ou modifier le texte rend les flèches à l'édition
+
 - **Recherche dans la conversation** : une vraie barre de recherche remplace la boîte de dialogue. Elle affiche le nombre d'occurrences (« 2/7 »), met en avant l'occurrence courante (orange) parmi les autres (jaune), et navigue avec Entrée / Maj+Entrée ou les boutons précédent / suivant ; Échap la ferme ; le champ natif de l'IDE (loupe, croix) passe en rouge quand rien n'est trouvé, F3 / Maj+F3 naviguent aussi, et une case « Respecter la casse » est disponible. Ctrl+F l'ouvre depuis n'importe où dans la fenêtre (le texte sélectionné dans la conversation est repris)
 
 ## 0.9.11

@@ -110,6 +110,8 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
     private var noQuotaLastTurn = false
     private var searchQuery = ""
     private var searchMatchCase = false
+    private var recalledText: String? = null     // dernier message rappelé de l'historique de saisie (↑ / ↓)
+    private var recalledCaret = -1
     private var searchIndex = 0          // occurrence courante (0-based)
     private var searchTotal = 0
     private var costUsd = 0.0
@@ -322,14 +324,21 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
             actionMap.put("claude-$dir", object : AbstractAction() {
                 override fun actionPerformed(e: ActionEvent?) {
                     if (completionKey(dir)) return
-                    // ↑ sur la 1re ligne / ↓ sur la dernière : historique des messages envoyés
+                    // ↑ sur la 1re ligne / ↓ sur la dernière : historique des messages envoyés. Tant qu'on enchaîne les rappels
+                    // (texte intact, curseur là où le rappel l'a mis), ↑ et ↓ changent directement de message, même s'il fait
+                    // plusieurs lignes ; déplacer le curseur ou modifier le texte rend les flèches à l'édition.
                     val caret = caretPosition
+                    val chaining = recalledText != null && text == recalledText && caret == recalledCaret
                     val recalled = when {
-                        dir == "up" && !document.getText(0, caret).contains('\n') -> history.previous(text)
-                        dir == "down" && !document.getText(caret, document.length - caret).contains('\n') -> history.next(text)
+                        dir == "up" && (chaining || !document.getText(0, caret).contains('\n')) -> history.previous(text)
+                        dir == "down" && (chaining || !document.getText(caret, document.length - caret).contains('\n')) -> history.next(text)
                         else -> null
                     }
-                    if (recalled != null) { text = recalled; caretPosition = document.length } else original?.actionPerformed(e)
+                    if (recalled != null) {
+                        text = recalled
+                        caretPosition = document.length
+                        recalledText = recalled; recalledCaret = caretPosition
+                    } else original?.actionPerformed(e)
                 }
             })
         }
