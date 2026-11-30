@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 0.9.12
 
 - **Serveurs MCP : boutons d'action** : chaque serveur de la fenêtre a ses boutons sur sa carte, sans la déplier : « Reconnecter » (ou « Réessayer » en cas d'échec), « Désactiver » et « Activer » pour un serveur désactivé, « Se connecter » quand une authentification manque (ouvre les connecteurs de claude.ai, ou copie `/mcp` pour les autres). Un bouton « Reconnecter tous les serveurs » est ajouté à l'en-tête ; pendant une action, seule la carte concernée passe en « Vérification » puis son statut est relu (`claude mcp get`) : le reste de la liste n'est ni rechargé ni revérifié. Nouveau statut « Désactivé ». Activer ou désactiver est mémorisé par la CLI pour le projet et pris en compte dès le prochain message
 
