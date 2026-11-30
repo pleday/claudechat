@@ -2,7 +2,7 @@
 
 ## Non publié
 
-- **Serveurs MCP : boutons d'action** : chaque serveur de la fenêtre a ses boutons sur sa carte, sans la déplier : « Reconnecter » (ou « Réessayer » en cas d'échec), « Désactiver » et « Activer » pour un serveur désactivé, « Se connecter » quand une authentification manque (ouvre les connecteurs de claude.ai, ou copie `/mcp` pour les autres). Un bouton « Reconnecter tous les serveurs » est ajouté à l'en-tête ; pendant une action, la carte passe en « Vérification » puis la liste est actualisée. Nouveau statut « Désactivé ». Activer ou désactiver est mémorisé par la CLI pour le projet et pris en compte dès le prochain message
+- **Serveurs MCP : boutons d'action** : chaque serveur de la fenêtre a ses boutons sur sa carte, sans la déplier : « Reconnecter » (ou « Réessayer » en cas d'échec), « Désactiver » et « Activer » pour un serveur désactivé, « Se connecter » quand une authentification manque (ouvre les connecteurs de claude.ai, ou copie `/mcp` pour les autres). Un bouton « Reconnecter tous les serveurs » est ajouté à l'en-tête ; pendant une action, seule la carte concernée passe en « Vérification » puis son statut est relu (`claude mcp get`) : le reste de la liste n'est ni rechargé ni revérifié. Nouveau statut « Désactivé ». Activer ou désactiver est mémorisé par la CLI pour le projet et pris en compte dès le prochain message
 
 - **Message épinglé** : la barre n'apparaît que lorsque le message est sorti (en tout ou partie) de la zone visible de la conversation ; tant qu'on le voit dans la conversation, elle disparaît au lieu de le répéter
 

@@ -170,6 +170,11 @@ object McpServers {
 
     fun list(cli: String, cwd: String): List<ListedServer> = parseList(exec(cli, cwd, "mcp", "list").second)
 
+    /** Statut d'un seul serveur (`claude mcp get`) : évite de revérifier toute la liste après une action. Null si illisible. */
+    fun status(cli: String, cwd: String, name: String): McpStatus? =
+        exec(cli, cwd, "mcp", "get", name, timeoutSec = 45).second.lineSequence()
+            .map { it.trim() }.firstOrNull { it.startsWith("Status:") }?.removePrefix("Status:")?.let(::statusOf)
+
     fun add(cli: String, cwd: String, name: String, json: String, scope: McpScope): Pair<Boolean, String> =
         exec(cli, cwd, "mcp", "add-json", "-s", scope.cliName, name, json).let { (code, out) -> (code == 0) to out.ifBlank { "Ajouté." } }
 

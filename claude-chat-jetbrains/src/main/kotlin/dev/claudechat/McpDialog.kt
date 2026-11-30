@@ -259,7 +259,7 @@ class McpDialog(private val project: Project?, private val cwd: String) : Dialog
     }
 
     /** Affiche aussitôt les serveurs configurés, puis complète avec les statuts (la CLI vérifie chaque serveur). */
-    private fun reload(keepStatus: Boolean = false) {
+    private fun reload() {
         val gen = ++generation
         configs = McpServers.readConfigs(cwd)
         show(configs)
@@ -269,7 +269,7 @@ class McpDialog(private val project: Project?, private val cwd: String) : Dialog
             ApplicationManager.getApplication().invokeLater({
                 if (gen != generation || isDisposed) return@invokeLater
                 show(McpServers.merge(configs, listed))
-                if (listed.isEmpty()) statusLabel.text = "Aucune réponse de la CLI" else if (!keepStatus) statusLabel.text = ""
+                statusLabel.text = if (listed.isEmpty()) "Aucune réponse de la CLI" else ""
             }, ModalityState.any())
         }
     }
@@ -295,12 +295,23 @@ class McpDialog(private val project: Project?, private val cwd: String) : Dialog
         statusLabel.text = when (action) { "reconnect" -> "Reconnexion…"; "enable" -> "Activation…"; else -> "Désactivation…" }
         ApplicationManager.getApplication().executeOnPooledThread {
             val results = targets.map { it to CliTurn.mcpControlOnce(cli, cwd, action, it.name) }
+            // seuls les serveurs concernés sont revérifiés (`mcp get`), le reste de la liste n'est pas touché
+            val statuses = results.filter { it.second?.ok == true && action != "disable" }.associate { (s, _) -> s.name to McpServers.status(cli, cwd, s.name) }
             ApplicationManager.getApplication().invokeLater({
                 if (isDisposed) return@invokeLater
                 results.forEach { (s, r) ->
                     busy -= s.name
                     if (r?.ok == true) { if (action == "disable") disabled += s.name else if (action == "enable") disabled -= s.name }
                 }
+                current = current.map { c ->
+                    when {
+                        c.name in disabled -> c.copy(status = McpStatus.DISABLED)
+                        statuses[c.name] != null -> c.copy(status = statuses.getValue(c.name)!!)
+                        c.name in statuses -> c.copy(status = McpStatus.FAILED)
+                        else -> c
+                    }
+                }
+                list.setServers(current)
                 list.setBusy(busy)
                 val failed = results.filter { it.second?.ok != true }
                 statusLabel.text = when {
@@ -308,7 +319,6 @@ class McpDialog(private val project: Project?, private val cwd: String) : Dialog
                     action == "reconnect" -> ""
                     else -> "Pris en compte dès le prochain message des conversations"
                 }
-                reload(keepStatus = failed.isEmpty() && action != "reconnect")
             }, ModalityState.any())
         }
     }
