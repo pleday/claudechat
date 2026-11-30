@@ -90,16 +90,28 @@ object SlashArgs {
 
 /** Surlignage d'une recherche dans du HTML, sans toucher aux balises (FR-07). */
 object Highlight {
-    fun apply(html: String, query: String, color: String = "#ffe08a"): String {
+    private fun regex(query: String) = Regex(Regex.escape(query), RegexOption.IGNORE_CASE)
+    private val TEXT_SEGMENT = Regex("""(?<=^|>)[^<]+""")
+
+    /** Surligne chaque occurrence ; celle d'indice [current] (0-based, -1 = aucune) est mise en avant. */
+    fun apply(html: String, query: String, color: String = "#ffe08a", current: Int = -1, currentColor: String = "#ff9632"): String {
         if (query.isBlank()) return html
-        val re = Regex(Regex.escape(query), RegexOption.IGNORE_CASE)
-        return Regex("""(?<=^|>)[^<]+""").replace(html) { seg ->
-            re.replace(seg.value) { "<span style=\"background-color:$color;color:#000000\">${it.value}</span>" }
+        val re = regex(query)
+        var n = 0
+        return TEXT_SEGMENT.replace(html) { seg ->
+            re.replace(seg.value) {
+                val c = if (n++ == current) currentColor else color
+                "<span style=\"background-color:$c;color:#000000\">${it.value}</span>"
+            }
         }
     }
 
     fun count(entries: List<String>, query: String): Int =
-        if (query.isBlank()) 0 else entries.sumOf { Regex(Regex.escape(query), RegexOption.IGNORE_CASE).findAll(it).count() }
+        if (query.isBlank()) 0 else entries.sumOf { regex(query).findAll(it).count() }
+
+    /** Nombre d'occurrences dans le texte affiché (celui que [apply] surligne). */
+    fun countInHtml(html: String, query: String): Int =
+        if (query.isBlank()) 0 else TEXT_SEGMENT.findAll(html).sumOf { regex(query).findAll(it.value).count() }
 }
 
 /** Résumé lisible d'un appel d'outil pour les cartes et l'approbation (FR-04). */

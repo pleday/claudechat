@@ -60,6 +60,14 @@ class TextToolsTest {
         assertEquals(2, Regex("<span").findAll(out).count())
     }
 
+    @Test fun highlightMarksCurrentOccurrence() {
+        val out = Highlight.apply("<p>a A a</p>", "a", current = 1)
+        assertEquals(1, Regex("#ff9632").findAll(out).count())
+        assertEquals(2, Regex("#ffe08a").findAll(out).count())
+    }
+
+    @Test fun highlightCountIgnoresTags() = assertEquals(2, Highlight.countInHtml("<p class=\"aa\">a</p><b>A</b>", "a"))
+
     @Test fun highlightCountIsCaseInsensitive() = assertEquals(3, Highlight.count(listOf("Abc", "abc ABC"), "abc"))
 
     @Test fun toolSummaryPerTool() {

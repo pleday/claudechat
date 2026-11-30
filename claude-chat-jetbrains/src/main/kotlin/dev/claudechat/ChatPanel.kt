@@ -109,6 +109,8 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
     private var popupRef: com.intellij.openapi.ui.popup.JBPopup? = null
     private var noQuotaLastTurn = false
     private var searchQuery = ""
+    private var searchIndex = 0          // occurrence courante (0-based)
+    private var searchTotal = 0
     private var costUsd = 0.0
     private var openKind: Kind? = null
     private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, parent)
@@ -226,6 +228,40 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
         border = JBUI.Borders.empty(0, 24, 4, 6)
     }
     private val stickyScroll = JBScrollPane(stickyText).apply { border = JBUI.Borders.empty(); isOpaque = false; viewport.isOpaque = false; isVisible = false }
+    // Barre de recherche (Ctrl+F) : champ, compteur « 2/7 », occurrence précédente / suivante, fermeture
+    private val searchField = com.intellij.ui.components.JBTextField().apply {
+        emptyText.text = "Rechercher dans la conversation"
+        document.addDocumentListener(object : javax.swing.event.DocumentListener {
+            override fun insertUpdate(e: javax.swing.event.DocumentEvent) = changed()
+            override fun removeUpdate(e: javax.swing.event.DocumentEvent) = changed()
+            override fun changedUpdate(e: javax.swing.event.DocumentEvent) = changed()
+            fun changed() { searchQuery = text.trim(); searchIndex = 0; render(); revealMatch() }
+        })
+        inputMap.put(KeyStroke.getKeyStroke("ENTER"), "find-next")
+        inputMap.put(KeyStroke.getKeyStroke("shift ENTER"), "find-prev")
+        inputMap.put(KeyStroke.getKeyStroke("ESCAPE"), "find-close")
+        actionMap.put("find-next", object : javax.swing.AbstractAction() { override fun actionPerformed(e: java.awt.event.ActionEvent) = gotoMatch(1) })
+        actionMap.put("find-prev", object : javax.swing.AbstractAction() { override fun actionPerformed(e: java.awt.event.ActionEvent) = gotoMatch(-1) })
+        actionMap.put("find-close", object : javax.swing.AbstractAction() { override fun actionPerformed(e: java.awt.event.ActionEvent) = closeSearch() })
+    }
+    private val searchCount = JBLabel().apply { border = JBUI.Borders.empty(0, 6) }
+    private fun searchButton(icon: javax.swing.Icon, tip: String, run: () -> Unit) =
+        JButton(icon).apply {
+            toolTipText = tip; isBorderPainted = false; isContentAreaFilled = false; isFocusable = false
+            margin = java.awt.Insets(0, 2, 0, 2); addActionListener { run() }
+        }
+    private val searchBar = JPanel(BorderLayout(4, 0)).apply {
+        isVisible = false
+        border = JBUI.Borders.compound(JBUI.Borders.customLine(JBColor.border(), 0, 0, 1, 0), JBUI.Borders.empty(3, 6))
+        add(searchField, BorderLayout.CENTER)
+        add(JPanel(FlowLayout(FlowLayout.RIGHT, 0, 0)).apply {
+            isOpaque = false
+            add(searchCount)
+            add(searchButton(AllIcons.Actions.PreviousOccurence, "Occurrence précédente (Maj+Entrée)") { gotoMatch(-1) })
+            add(searchButton(AllIcons.Actions.NextOccurence, "Occurrence suivante (Entrée)") { gotoMatch(1) })
+            add(searchButton(AllIcons.Actions.Close, "Fermer (Échap)") { closeSearch() })
+        }, BorderLayout.EAST)
+    }
     private val stickyBar = JPanel(BorderLayout()).apply {
         isVisible = false
         // même bleu que le message « Vous » de la conversation : liseré à gauche et fond teinté
@@ -697,7 +733,7 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
         }
         val splitter = JBSplitter(true, 0.78f).apply {
             firstComponent = JPanel(BorderLayout()).apply {
-                add(JPanel(BorderLayout()).apply { add(stickyBar, BorderLayout.NORTH); add(transcriptCards, BorderLayout.CENTER) }, BorderLayout.CENTER)
+                add(JPanel(BorderLayout()).apply { add(JPanel(BorderLayout()).apply { add(searchBar, BorderLayout.NORTH); add(stickyBar, BorderLayout.CENTER) }, BorderLayout.NORTH); add(transcriptCards, BorderLayout.CENTER) }, BorderLayout.CENTER)
                 add(JPanel(BorderLayout()).apply { add(JPanel(BorderLayout()).apply {
                     add(statusLabel, BorderLayout.CENTER)
                     add(JPanel(FlowLayout(FlowLayout.RIGHT, 2, 0)).apply { add(cancelResumeLink); add(usageLabel); add(batteryLabel) }, BorderLayout.EAST)
@@ -725,6 +761,9 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
         ApplicationManager.getApplication().executeOnPooledThread { RemoteBridge.ensureStarted() }
         loadProjectFiles()
         installPasteInterceptor(parent)
+        object : com.intellij.openapi.project.DumbAwareAction() {
+            override fun actionPerformed(e: com.intellij.openapi.actionSystem.AnActionEvent) = searchInChat()
+        }.registerCustomShortcutSet(com.intellij.openapi.actionSystem.CommonShortcuts.getFind(), this)
         // commandes slash de la CLI, chargées dès l'ouverture pour être proposées dès la première saisie
         ApplicationManager.getApplication().executeOnPooledThread {
             val info = CliTurn.fetchInit(settings.cliPath(), cwd)
@@ -2101,14 +2140,45 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
         }
 
     private fun searchInChat() {
-        val q = Messages.showInputDialog(project, "Rechercher dans la conversation (vide = effacer) :", "Recherche", null, searchQuery, null) ?: return
-        searchQuery = q.trim()
+        searchBar.isVisible = true
+        searchBar.revalidate()
+        val sel = view.selectedText?.trim()?.takeIf { it.isNotEmpty() && '\n' !in it }
+        if (sel != null) searchField.text = sel
+        searchField.requestFocusInWindow()
+        searchField.selectAll()
+    }
+
+    private fun closeSearch() {
+        searchBar.isVisible = false
+        searchField.text = ""
+        searchQuery = ""; searchTotal = 0; searchIndex = 0
+        searchCount.text = ""
         render()
-        if (searchQuery.isNotEmpty()) {
-            val n = Highlight.count(session.entries.map { it.text }, searchQuery)
-            val idx = view.document.getText(0, view.document.length).indexOf(searchQuery, ignoreCase = true)
-            if (idx >= 0) SwingUtilities.invokeLater { view.caretPosition = idx; view.modelToView2D(idx)?.let { r -> view.scrollRectToVisible(r.bounds) } }
-            titleLabel.text = "${session.title}  —  $n occurrence(s)"
+        input.requestFocusInWindow()
+    }
+
+    private fun gotoMatch(delta: Int) {
+        if (searchTotal == 0) return
+        searchIndex = Math.floorMod(searchIndex + delta, searchTotal)
+        render()
+        revealMatch()
+    }
+
+    /** Fait défiler jusqu'à l'occurrence courante (position cherchée dans le texte affiché). */
+    private fun revealMatch() {
+        if (searchQuery.isEmpty() || searchTotal == 0) return
+        val text = view.document.getText(0, view.document.length)
+        var idx = -1
+        for (i in 0..searchIndex) {
+            idx = text.indexOf(searchQuery, idx + 1, ignoreCase = true)
+            if (idx < 0) return
+        }
+        SwingUtilities.invokeLater {
+            view.modelToView2D(idx)?.let { r ->
+                val b = r.bounds
+                b.grow(0, scroll.viewport.height / 3)
+                view.scrollRectToVisible(b)
+            }
         }
     }
 
@@ -2150,7 +2220,10 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
         view.background = UIUtil.getEditorPaneBackground()
         val built = renderer.build(session.entries, TranscriptRenderer.Options(showThinking, showTools, activeModel, streaming), theme())
         codeTexts = built.codeTexts
-        val html = Highlight.apply(built.html, searchQuery)
+        searchTotal = Highlight.countInHtml(built.html, searchQuery)
+        if (searchIndex >= searchTotal) searchIndex = 0
+        searchCount.text = if (searchQuery.isEmpty()) "" else if (searchTotal == 0) "Aucun résultat" else "${searchIndex + 1}/$searchTotal"
+        val html = Highlight.apply(built.html, searchQuery, current = searchIndex)
         if (html != lastHtml) { view.text = html; lastHtml = html }
         // FR-08 : ne pas faire sauter le défilement si l'utilisateur est remonté.
         SwingUtilities.invokeLater { bar.value = if (atBottom) bar.maximum else oldValue; updateToBottomPill() }

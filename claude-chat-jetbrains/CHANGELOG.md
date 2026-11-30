@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- **Recherche dans la conversation** : une vraie barre de recherche remplace la boîte de dialogue. Elle affiche le nombre d'occurrences (« 2/7 »), met en avant l'occurrence courante (orange) parmi les autres (jaune), et navigue avec Entrée / Maj+Entrée ou les boutons précédent / suivant ; Échap la ferme. Ctrl+F l'ouvre depuis n'importe où dans la fenêtre (le texte sélectionné dans la conversation est repris)
+
 ## 0.9.11
 
 - **Protection de quota** : active un verrouillage automatique quand le quota 5 h ou hebdomadaire est épuisé ; la réponse en cours s'arrête et les nouveaux envois sont bloqués. Avec la reprise automatique, la conversation repart au reset du quota sans désactiver la protection.
