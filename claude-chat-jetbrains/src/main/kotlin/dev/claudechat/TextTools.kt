@@ -90,13 +90,14 @@ object SlashArgs {
 
 /** Surlignage d'une recherche dans du HTML, sans toucher aux balises (FR-07). */
 object Highlight {
-    private fun regex(query: String) = Regex(Regex.escape(query), RegexOption.IGNORE_CASE)
+    private fun regex(query: String, matchCase: Boolean = false) =
+        if (matchCase) Regex(Regex.escape(query)) else Regex(Regex.escape(query), RegexOption.IGNORE_CASE)
     private val TEXT_SEGMENT = Regex("""(?<=^|>)[^<]+""")
 
     /** Surligne chaque occurrence ; celle d'indice [current] (0-based, -1 = aucune) est mise en avant. */
-    fun apply(html: String, query: String, color: String = "#ffe08a", current: Int = -1, currentColor: String = "#ff9632"): String {
+    fun apply(html: String, query: String, color: String = "#ffe08a", current: Int = -1, currentColor: String = "#ff9632", matchCase: Boolean = false): String {
         if (query.isBlank()) return html
-        val re = regex(query)
+        val re = regex(query, matchCase)
         var n = 0
         return TEXT_SEGMENT.replace(html) { seg ->
             re.replace(seg.value) {
@@ -110,8 +111,8 @@ object Highlight {
         if (query.isBlank()) 0 else entries.sumOf { regex(query).findAll(it).count() }
 
     /** Nombre d'occurrences dans le texte affiché (celui que [apply] surligne). */
-    fun countInHtml(html: String, query: String): Int =
-        if (query.isBlank()) 0 else TEXT_SEGMENT.findAll(html).sumOf { regex(query).findAll(it.value).count() }
+    fun countInHtml(html: String, query: String, matchCase: Boolean = false): Int =
+        if (query.isBlank()) 0 else TEXT_SEGMENT.findAll(html).sumOf { regex(query, matchCase).findAll(it.value).count() }
 }
 
 /** Résumé lisible d'un appel d'outil pour les cartes et l'approbation (FR-04). */

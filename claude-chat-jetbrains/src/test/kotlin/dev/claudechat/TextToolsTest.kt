@@ -68,6 +68,8 @@ class TextToolsTest {
 
     @Test fun highlightCountIgnoresTags() = assertEquals(2, Highlight.countInHtml("<p class=\"aa\">a</p><b>A</b>", "a"))
 
+    @Test fun highlightCanMatchCase() = assertEquals(1, Highlight.countInHtml("<p>a A</p>", "a", matchCase = true))
+
     @Test fun highlightCountIsCaseInsensitive() = assertEquals(3, Highlight.count(listOf("Abc", "abc ABC"), "abc"))
 
     @Test fun toolSummaryPerTool() {
