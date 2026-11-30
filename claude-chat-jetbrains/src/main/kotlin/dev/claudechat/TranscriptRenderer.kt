@@ -47,13 +47,14 @@ class TranscriptRenderer(private val cwd: () -> String) {
         renders.retainOnly(entries)
         var responses = 0
         var respOpen = false
+        var users = 0
         for (e in entries) {
             if (e.kind == Kind.USER && respOpen) { sb.append("</div>"); respOpen = false }
             when (e.kind) {
                 Kind.USER -> {
                     lastRole = "user"
                     sb.append("<table cellpadding='0' cellspacing='0'><tr><td height='8'></td></tr></table>")
-                    sb.append("<table width='100%' cellpadding='0' cellspacing='0'><tr><td width='4' bgcolor='${hex(t.you)}'>&nbsp;</td><td bgcolor='${hex(t.userBg)}'>")
+                    sb.append("<table id='user${users++}' width='100%' cellpadding='0' cellspacing='0'><tr><td width='4' bgcolor='${hex(t.you)}'>&nbsp;</td><td bgcolor='${hex(t.userBg)}'>")
                     sb.append("<table cellpadding='7' cellspacing='0'><tr><td>")
                     sb.append(speakerLabel("Vous", hex(t.you), listOfNotNull(e.attached?.let { "joint : $it" }, e.note).joinToString(" · ")))
                     if (e.thumbs.isNotEmpty()) {

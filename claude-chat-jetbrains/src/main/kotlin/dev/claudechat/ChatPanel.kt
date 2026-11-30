@@ -199,8 +199,8 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
         toBottomPill.isVisible = b.value + b.visibleAmount < b.maximum - 40
     }
     private val transcriptCards = JPanel(java.awt.CardLayout()).apply {
-        scroll.verticalScrollBar.addAdjustmentListener { updateToBottomPill() }
-        scroll.viewport.addChangeListener { updateToBottomPill() }
+        scroll.verticalScrollBar.addAdjustmentListener { updateToBottomPill(); updateStickyVisibility() }
+        scroll.viewport.addChangeListener { updateToBottomPill(); updateStickyVisibility() }
         add(scrollHost, "chat")
         add(JBScrollPane(welcome).apply { border = JBUI.Borders.empty() }, "welcome")
     }
@@ -2243,7 +2243,7 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
         val html = Highlight.apply(built.html, searchQuery, current = searchIndex, matchCase = searchMatchCase)
         if (html != lastHtml) { view.text = html; lastHtml = html }
         // FR-08 : ne pas faire sauter le défilement si l'utilisateur est remonté.
-        SwingUtilities.invokeLater { bar.value = if (atBottom) bar.maximum else oldValue; updateToBottomPill() }
+        SwingUtilities.invokeLater { bar.value = if (atBottom) bar.maximum else oldValue; updateToBottomPill(); updateStickyVisibility() }
     }
 
     /** Épingle le dernier message de l'utilisateur, ou le précédent si le dernier ne fait que demander de reprendre. */
@@ -2256,10 +2256,34 @@ class ChatPanel(private val project: Project, parent: Disposable) : JPanel(Borde
         applySticky()
     }
 
+    /**
+     * Le message épinglé ne sert à rien tant qu'on le voit dans la conversation : la barre n'apparaît que lorsqu'il est
+     * (au moins en partie) hors de la zone visible. Ancre `userN` posée par le rendu sur chaque message de l'utilisateur.
+     */
+    private fun updateStickyVisibility() {
+        val c = stickyChoice ?: return        // rien d'épinglé (ou pas encore initialisé) : applySticky masque la barre
+        val show = !isStickyMessageShown(c)
+        if (stickyBar.isVisible != show) { stickyBar.isVisible = show; stickyBar.revalidate() }
+    }
+
+    private fun isStickyMessageShown(c: StickyPrompt.Choice): Boolean {
+        if (session.entries.isEmpty()) return false
+        val users = session.entries.filter { it.kind == Kind.USER }
+        val n = users.indexOfLast { it.note == null && it.text == c.prompt }
+        if (n < 0) return false
+        val el = (view.document as? javax.swing.text.html.HTMLDocument)?.getElement("user$n") ?: return false
+        return runCatching {
+            val top = view.modelToView2D(el.startOffset)?.y ?: return false
+            val bottom = view.modelToView2D(maxOf(el.startOffset, el.endOffset - 1))?.let { it.y + it.height } ?: return false
+            val vp = scroll.viewport.viewRect
+            bottom > vp.y && top < vp.y + vp.height
+        }.getOrDefault(false)
+    }
+
     private fun applySticky() {
         val c = stickyChoice
-        stickyBar.isVisible = c != null
-        if (c == null) return
+        if (c == null) { stickyBar.isVisible = false; return }
+        updateStickyVisibility()
         stickyLabel.icon = if (stickyOpen) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight
         stickyLabel.text = if (c.resumedWith != null) "↻ Votre message (reprise demandée)" else "Votre message"
         // replié : un aperçu des premières lignes, mise en page (retours à la ligne) conservée ; déplié : le message entier
